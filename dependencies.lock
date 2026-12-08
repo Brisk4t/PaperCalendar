@@ -1,0 +1,18 @@
+dependencies:
+  espressif/qrcode:
+    component_hash: 31e70991ce22f28d73a4386417fc9c0993f61e1aab1832474fd9e3db8da9dcbd
+    dependencies: []
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 0.2.0
+  idf:
+    source:
+      type: idf
+    version: 6.1.0
+direct_dependencies:
+- espressif/qrcode
+- idf
+manifest_hash: a0efcc2c9c5595f81dbcdc23018f7fa799c8effed254b39dde6cf1161bf3b3e2
+target: esp32c3
+version: 3.0.0

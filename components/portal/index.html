@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PaperCalendar setup</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 34em; margin: 0 auto; padding: 1em; color: #1f1f1f; background: #f6f6f3; }
+  section { background: #fff; border: 1px solid #ddd; border-radius: 12px; padding: 1em 1.2em; margin: 1em 0; }
+  h1 { font-size: 1.5em; } h2 { font-size: 1.1em; margin: 0 0 .5em; }
+  label { display: block; margin: .6em 0; }
+  input, select, textarea { font: inherit; width: 100%; box-sizing: border-box; padding: .5em; border: 1px solid #aaa; border-radius: 8px; background: #fff; }
+  button, .button { font: inherit; display: inline-block; padding: .55em 1.1em; border: 0; border-radius: 99px; background: #b3201c; color: #fff; text-decoration: none; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  .msg:empty { display: none; } .msg { margin: .6em 0; font-weight: 600; }
+  .row { display: flex; gap: .8em; } .row > * { flex: 1; min-width: 0; }
+  .small { font-size: .85em; padding: .15em .8em; background: #555; } li { margin: .3em 0; }
+  .color { display: grid; grid-template-columns: 1.2em 7.5em 1fr 5em; gap: .6em; align-items: center; margin: .4em 0; }
+  .dot { width: 1.2em; height: 1.2em; border-radius: 50%; }
+  .sample { height: 2.2em; border-radius: 4px; border: 1px solid transparent; padding: 0 .4em; font-size: .85em; line-height: 2.1em; box-sizing: border-box; }
+  .sample span { padding: 0 .2em; }
+  ol { padding-left: 1.3em; } [hidden] { display: none !important; }
+</style>
+<h1>PaperCalendar setup</h1>
+
+<section>
+  <h2>1. Wi-Fi</h2>
+  <p id="wifi-now"></p>
+  <form id="wifi">
+    <label>Network <input name="ssid" list="nets" required maxlength="32" autocomplete="off" placeholder="Searching..."><datalist id="nets"></datalist></label>
+    <label>Password <input name="pass" type="password" maxlength="64" autocomplete="off"></label>
+    <button>Connect</button>
+  </form>
+  <p class="msg" id="wifi-msg"></p>
+</section>
+
+<section id="google" hidden>
+  <h2>2. Google accounts</h2>
+  <p id="google-now"></p>
+  <ul id="accounts"></ul>
+  <details id="client-box">
+    <summary>Google Cloud client (needed once, shared by all accounts)</summary>
+    <ol>
+      <li>In <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank">Google Cloud</a>, create a project and enable the Google Calendar API.</li>
+      <li>On the <a href="https://console.cloud.google.com/auth/audience" target="_blank">Audience page</a>, choose External, then <b>Publish app</b>. While it's in "Testing", Google signs you out every 7 days.</li>
+      <li>On the <a href="https://console.cloud.google.com/auth/clients" target="_blank">Clients page</a>, create a client of type <b>Desktop app</b>.</li>
+      <li>Paste its downloaded JSON, or fill in the two fields.</li>
+    </ol>
+    <label>Client JSON <textarea id="json" rows="2"></textarea></label>
+    <label>Client ID <input id="cid" autocomplete="off"></label>
+    <label>Client secret <input id="csecret" type="password" autocomplete="off"></label>
+  </details>
+  <p><button id="start">Add a Google account</button></p>
+  <div id="finish" hidden>
+    <p><a class="button" id="link" target="_blank" rel="noreferrer">Sign in with Google</a></p>
+    <p>After you allow access, the browser shows a page that <b>can't be opened</b>. That's expected. Copy its whole address (it starts with <code>http://localhost</code>) and paste it here:</p>
+    <label><textarea id="back" rows="3" aria-label="Address"></textarea></label>
+    <button id="send">Finish sign-in</button>
+  </div>
+  <p class="msg" id="google-msg"></p>
+</section>
+
+<section>
+  <h2>3. Display and buttons</h2>
+  <form id="settings">
+    <div class="row">
+      <label>Starting view <select name="view"><option value="0">Day<option value="1">3 days<option value="2">Week<option value="3">2 weeks<option value="4">Month</select></label>
+      <label>Week starts <select name="week_start"><option value="0">Sunday<option value="1">Monday</select></label>
+    </div>
+    <div class="row">
+      <label>Clock <select name="clock_24h"><option value="0">12-hour<option value="1">24-hour</select></label>
+      <label>Screen refresh <select name="fast"><option value="0">Best colors<option value="1">Faster</select></label>
+    </div>
+    <label>Sync every (minutes) <input name="refresh" type="number" min="5" max="720"></label>
+    <div class="row">
+      <label>No syncs from (hour) <input name="quiet_from" type="number" min="0" max="23"></label>
+      <label>until (hour) <input name="quiet_to" type="number" min="0" max="23"></label>
+    </div>
+    <h2>Colors</h2>
+    <p>How each Google color looks on the display. The ones you use now come first.</p>
+    <div id="bars"></div>
+    <div id="colors"></div>
+    <details><summary>Colors you don't use yet</summary><div id="colors-more"></div></details>
+    <h2>Buttons</h2>
+    <p>Press one to see its pin. New pins are learned in the order you press them. Pressed now: <b id="pressed">none</b></p>
+    <div id="buttons"></div>
+    <p>Holding both buttons always opens this setup.</p>
+    <button>Save</button>
+  </form>
+  <p class="msg" id="settings-msg"></p>
+</section>
+
+<p><button id="done">Done, show my calendar</button></p>
+
+<script>
+const $ = id => document.getElementById(id);
+// Same order as cal_color_t and cal_style_t in the firmware
+const COLORS = [['Tomato', '#d50000'], ['Flamingo', '#e67c73'], ['Cherry blossom', '#d81b60'], ['Radicchio', '#ad1457'],
+  ['Tangerine', '#f4511e'], ['Pumpkin', '#ef6c00'], ['Mango', '#f09300'], ['Banana', '#f6bf26'], ['Citron', '#e4c441'],
+  ['Avocado', '#c0ca33'], ['Pistachio', '#7cb342'], ['Sage', '#33b679'], ['Basil', '#0b8043'], ['Eucalyptus', '#009688'],
+  ['Peacock', '#039be5'], ['Cobalt', '#4285f4'], ['Blueberry', '#3f51b5'], ['Lavender', '#7986cb'], ['Wisteria', '#b39ddb'],
+  ['Amethyst', '#9e69af'], ['Grape', '#8e24aa'], ['Cocoa', '#795548'], ['Birch', '#a79b8e'], ['Graphite', '#616161']];
+const K = '#19191c', W = '#fff', Y = '#e2ba14', R = '#b0201c';
+// name, background, text, line color, border
+const STYLES = [['Red', R, W], ['Yellow', Y, K], ['White, black border', W, K, 0, K], ['Black, white border', K, W, 0, W],
+  ['White, black lines', W, K, K, K], ['Black, white lines', K, W, W, W], ['Yellow, black lines', Y, K, K], ['Red, white lines', R, W, W],
+  ['Orange', '#c96d18', K], ['Pink', '#e6b9b8', K], ['Dark red', '#651d1c', W], ['Pale yellow', '#f1dd8a', K],
+  ['Olive', '#977e17', K], ['Gray', '#8c8c8e', K], ['Light gray', '#e2e2e2', K], ['Dark gray', '#535355', W]];
+let loaded = false, shownAccounts = '';
+
+// A form object makes it a POST
+async function api(path, form) {
+  const r = await fetch('/api/' + path, {
+    method: form ? 'POST' : 'GET', headers: { 'X-Setup': '1' }, body: form && new URLSearchParams(form) });
+  if (!r.ok) throw new Error(await r.text());
+  return r;
+}
+
+// Runs a button's action, showing errors next to it
+async function run(button, msg, work) {
+  button.disabled = true;
+  $(msg).textContent = 'Please wait...';
+  try { $(msg).textContent = await work() || ''; }
+  catch (e) { $(msg).textContent = e.message; }
+  button.disabled = false;
+}
+
+// Describes the browser's time zone as a POSIX TZ rule, which is what the chip understands
+function posixTz(year = new Date().getFullYear()) {
+  const off = t => -new Date(t).getTimezoneOffset();
+  const pad = n => String(n).padStart(2, '0');
+  const zone = m => {
+    const a = Math.abs(m), hm = a % 60 ? ':' + pad(a % 60) : '';
+    return `<${m < 0 ? '-' : '+'}${pad(a / 60 | 0)}${a % 60 ? pad(a % 60) : ''}>${m > 0 ? '-' : ''}${a / 60 | 0}${hm}`;
+  };
+  const start = new Date(year, 0, 1).getTime(), end = new Date(year + 1, 0, 1).getTime();
+  const changes = [];
+  for (let t = start; t < end; t += 18e5) if (off(t) !== off(t - 18e5)) changes.push(t);
+  if (changes.length !== 2) return zone(off(Date.now()));
+  // a change is written as month.week.weekday/time, in the clock time just before it
+  const rule = t => {
+    const d = new Date(t + off(t - 18e5) * 6e4), day = d.getUTCDate();
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    const min = d.getUTCMinutes() ? ':' + pad(d.getUTCMinutes()) : '';
+    return `M${d.getUTCMonth() + 1}.${day + 7 > last ? 5 : Math.ceil(day / 7)}.${d.getUTCDay()}/${d.getUTCHours()}${min}`;
+  };
+  const [on, back] = off(changes[0]) > off(changes[0] - 18e5) ? changes : [changes[1], changes[0]];
+  return `${zone(off(on - 18e5))}${zone(off(on))},${rule(on)},${rule(back)}`;
+}
+
+function showSettings(s) {
+  const form = $('settings');
+  for (const k of ['view', 'week_start', 'clock_24h', 'fast', 'refresh', 'quiet_from', 'quiet_to']) form.elements[k].value = s[k];
+  const options = s.action_names.map((n, i) => `<option value="${i}">${n}`).join('');
+  $('buttons').innerHTML = [0, 1].map(b => `<div class="row"><label>${'AB'[b]}: pin <select name="pin${b}"><option value="-1">?` +
+    [1, 2, 3, 4].map(p => `<option>${p}`).join('') + '</select></label>' +
+    ['tap', 'double', 'hold'].map((g, i) => `<label>${g} <select name="a${b * 3 + i}">${options}</select></label>`).join('') + '</div>').join('');
+  s.actions.forEach((a, i) => form.elements['a' + i].value = a);
+}
+
+// Rebuilt only on changes, so a click on Remove isn't lost to the next poll
+function showAccounts(accounts) {
+  if (shownAccounts === JSON.stringify(accounts)) return;
+  shownAccounts = JSON.stringify(accounts);
+  $('google-now').textContent = accounts.length ? 'Showing the calendars ticked in Google Calendar for:' : 'Not signed in yet.';
+  $('accounts').replaceChildren(...accounts.map((a, index) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.textContent = 'Remove';
+    b.className = 'small';
+    b.onclick = () => run(b, 'google-msg', async () => { await api('google/remove', { index }); });
+    li.append((a.email || 'Account ' + (index + 1)) + (a.out ? ' (signed out, add it again) ' : ' '), b);
+    return li;
+  }));
+}
+
+// A name, a menu of display styles and a preview. styles can start with extra entries.
+function colorRow(name, dot, field, styles, value) {
+  const row = document.createElement('div');
+  row.className = 'color';
+  row.innerHTML = `<i class="dot" style="background:${dot}"></i><span>${name}</span><select name="${field}" aria-label="${name}">` +
+    styles.map((t, k) => `<option value="${k}">${t[0]}`).join('') + '</select><div class="sample"><span>Event</span></div>';
+  const select = row.querySelector('select'), box = row.querySelector('.sample');
+  select.value = value;
+  (select.onchange = () => {
+    const [, bg, text, line, border] = styles[select.value];
+    box.style.visibility = bg ? 'visible' : 'hidden';
+    box.style.background = line ? `repeating-linear-gradient(${bg} 0 3px, ${line} 3px 4px)` : bg;
+    box.style.color = text;
+    box.style.borderColor = border || 'transparent';
+    box.firstChild.style.background = line ? bg : 'none';
+  })();
+  return row;
+}
+
+function showColors(s) {
+  $('bars').append(colorRow('All-day and multi-day', 'none', 'bars', [['Same as other events'], ...STYLES], s.bars));
+  COLORS.forEach(([name, rgb], i) =>
+    $(s.colors_used >>> i & 1 ? 'colors' : 'colors-more').append(colorRow(name, rgb, 'c' + i, STYLES, s.colors[i])));
+}
+
+async function poll() {
+  try {
+    const s = await (await api('status')).json();
+    if (!loaded) { showSettings(s); showColors(s); loaded = true; $('client-box').open = !s.client; }
+    // pins can be learned while the page is open
+    s.pins.forEach((p, i) => { const e = $('settings').elements['pin' + i]; if (e.value === '-1') e.value = p; });
+    $('pressed').textContent = [...Array(10).keys()].filter(p => s.pressed >> p & 1).map(p => 'GPIO' + p + (p === 9 ? ' (BOOT, can\'t wake the board)' : '')).join(', ') || 'none';
+    $('wifi-now').textContent = s.online ? `Connected to ${s.ssid}.` : s.ssid ? `Saved network: ${s.ssid}` : 'Pick your home network (2.4 GHz).';
+    showAccounts(s.accounts);
+    $('google').hidden = !s.online || location.hostname === '192.168.4.1';
+    if (s.wifi === 'connecting') $('wifi-msg').textContent = 'Connecting...';
+    if (s.wifi === 'failed') $('wifi-msg').textContent = "Couldn't connect. Check the password and try again.";
+    if (s.wifi === 'ok') $('wifi-msg').innerHTML = location.hostname === '192.168.4.1'
+      ? `Connected! Switch this device back to your own Wi-Fi, then scan the new code on the display or open <a href="http://${s.ip}/">http://${s.ip}/</a>` : 'Connected.';
+  } catch (e) { if (!loaded) $('wifi-now').textContent = e.message; }
+  setTimeout(poll, 1000);
+}
+
+async function scan() {
+  try {
+    const nets = await (await api('scan')).json();
+    const input = $('wifi').elements.ssid;
+    input.placeholder = 'Network name';
+    for (const n of nets) {
+      const o = document.createElement('option');
+      o.value = n;
+      $('nets').append(o);
+    }
+  } catch (e) { /* typing the name still works */ }
+}
+
+$('wifi').onsubmit = e => {
+  e.preventDefault();
+  run(e.submitter, 'wifi-msg', async () => {
+    await api('settings', { tz: posixTz() });
+    await api('wifi', new FormData(e.target));
+    return 'Connecting...';
+  });
+};
+$('json').oninput = () => {
+  try {
+    const c = Object.values(JSON.parse($('json').value))[0];
+    $('cid').value = c.client_id;
+    $('csecret').value = c.client_secret;
+  } catch (e) { /* not complete yet */ }
+};
+$('start').onclick = e => run(e.target, 'google-msg', async () => {
+  const r = await api('google/start', { id: $('cid').value.trim(), secret: $('csecret').value.trim() });
+  $('link').href = await r.text();
+  $('finish').hidden = false;
+});
+$('send').onclick = e => run(e.target, 'google-msg', async () => {
+  await api('google/finish', { url: $('back').value.trim() });
+  $('finish').hidden = true;
+  $('back').value = '';
+  return 'Account added.';
+});
+$('settings').onsubmit = e => {
+  e.preventDefault();
+  run(e.submitter, 'settings-msg', async () => {
+    await api('settings', [...new FormData(e.target), ['tz', posixTz()]]);
+    return 'Saved.';
+  });
+};
+$('done').onclick = async e => {
+  e.target.disabled = true;
+  try { await api('settings', { tz: posixTz() }); await api('done', {}); e.target.textContent = 'All set. The display updates in a moment.'; }
+  catch (err) { e.target.disabled = false; }
+};
+poll();
+scan();
+</script>
+</html>
